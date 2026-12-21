@@ -19,6 +19,8 @@ import numpy as np
 
 URL = "https://files.grouplens.org/datasets/movielens/ml-latest-small.zip"
 OUT = Path(__file__).resolve().parent.parent / "data" / "public"
+# Taille documentée de ml-latest-small (README de GroupLens) : sert de contrôle d'intégrité.
+EXPECTED = {"ratings": 100836, "users": 610, "movies": 9742}
 
 
 def download(url=URL, cache=OUT / "ml-latest-small.zip"):
@@ -28,10 +30,13 @@ def download(url=URL, cache=OUT / "ml-latest-small.zip"):
             with urllib.request.urlopen(url, timeout=60) as r:
                 data = r.read()
         except urllib.error.URLError as e:
-            # le serveur de GroupLens envoie parfois une chaîne de certificats incomplète : on retente en HTTP
+            # Le serveur de GroupLens envoie une chaîne de certificats incomplète, que Python refuse sur certaines
+            # machines. On retente sans vérification du certificat : le contenu est ensuite contrôlé dans build()
+            # (nombres de notes, d'utilisateurs et de films documentés par GroupLens).
             if not isinstance(e.reason, ssl.SSLError):
                 raise
-            with urllib.request.urlopen(url.replace("https://", "http://"), timeout=60) as r:
+            print("certificat de GroupLens non vérifiable : téléchargement sans vérification, contenu contrôlé ensuite")
+            with urllib.request.urlopen(url, timeout=60, context=ssl._create_unverified_context()) as r:
                 data = r.read()
         cache.write_bytes(data)
     return zipfile.ZipFile(cache)
@@ -42,9 +47,12 @@ def read_csv(z, name):
         return list(csv.DictReader(io.TextIOWrapper(f, encoding="utf-8")))
 
 
-def build(z):
+def build(z, allow_other=False):
     ratings, movies = read_csv(z, "ratings.csv"), read_csv(z, "movies.csv")
     users = sorted({int(r["userId"]) for r in ratings})
+    found = {"ratings": len(ratings), "users": len(users), "movies": len(movies)}
+    if found != EXPECTED and not allow_other:
+        raise ValueError(f"contenu inattendu : {found}, attendu {EXPECTED}")
     items = sorted({int(r["movieId"]) for r in ratings})        # seulement les films notés au moins une fois
     u_idx, i_idx = {u: k for k, u in enumerate(users)}, {i: k for k, i in enumerate(items)}
 
