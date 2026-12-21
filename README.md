@@ -34,7 +34,6 @@ La plateforme exécute `pip install -r requirements.txt`. Seuls `numpy` (generat
       evaluation.py             # bootstrap apparié, RMSE par popularité, chronométrage
     notebooks/
       experiments.ipynb         # notebook principal : toute l'étude
-      archive/                  # anciens notebooks, mf_gd.py et run_experiment.py (non maintenus)
     figures/                    # figures exportées par le notebook
     tests/
       test_slope_one.py         # pytest : version naïve, λ énorme, exemple jouet
