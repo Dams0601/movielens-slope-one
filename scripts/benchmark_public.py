@@ -6,6 +6,10 @@ Protocole, fixé avant de lancer :
   données du cours), les modèles de surprise gardent leurs réglages par défaut (KNNBaseline : item-item,
   similarité pearson_baseline, comme recommandé dans sa documentation). L'extension par genres a un seul
   hyperparamètre de plus, λ_g = 10, fixé a priori ;
+- en plus, Slope One adapté et biais + ALS « réglés » : pour chaque découpage, 15 % du train servent de
+  validation (graine + 100), λ de Slope One est choisi dans SLOPE_GRID et (k, λ) de l'ALS dans ALS_GRID, la
+  baseline étant ajustée sur la seule partie d'ajustement ; puis réentraînement sur tout le train et
+  évaluation unique sur le test. Le test ne sert à aucun choix ;
 - RMSE sur tout le test, et sur les notes de films rares (au plus 2 notes dans l'entraînement) ;
 - écarts appariés par découpage avec Slope One adapté, IC de Student à 95 % (t = 2,776 pour 5 découpages).
 
@@ -34,6 +38,8 @@ TEST_FRAC = 0.2
 LAM_G = 10.0
 T_975 = 2.776            # quantile de Student à 4 degrés de liberté
 REF = "Slope One adapté (nous)"
+SLOPE_GRID = [100, 200, 400, 800, 1600, 3200]
+ALS_GRID = [(k, lam) for k in (20, 50, 100) for lam in (5, 10, 20, 40)]
 
 
 # ----------------------------------------------------------------------------- nos modèles
@@ -43,7 +49,7 @@ def ours(R_tr, G):
     out = {"Biais régularisés (nous)": B}
     P, Q, _ = als(np.where(np.isnan(R_tr), np.nan, R_tr - B), k=config.ALS_K, lam=config.ALS_LAM,
                   n_iters=config.ALS_ITERS, verbose=False)
-    out["Biais + ALS (nous)"] = np.clip(B + P @ Q.T, 0.5, 5.0)
+    out["Biais + ALS (nous)"] = np.clip(B + P @ Q.T, 0.5, 5.0)  # = fit_als(R_tr, B, ALS_K, ALS_LAM)
     out[REF] = SlopeOne(config.SLOPE_ONE_WEIGHTED, config.SLOPE_ONE_LAM).fit(R_tr, baseline=B).predict()
     mu, b_u, b_i, _ = fit_genre_biases(R_tr, G, config.LAM_U, config.LAM_I, LAM_G, config.BIAS_ITERS)
     BG = predict_biases(mu, b_u, b_i)
@@ -51,6 +57,45 @@ def ours(R_tr, G):
     out["Slope One adapté + genres (nous)"] = (
         SlopeOne(config.SLOPE_ONE_WEIGHTED, config.SLOPE_ONE_LAM).fit(R_tr, baseline=BG).predict())
     return out
+
+
+# ----------------------------------------------------------------------------- réglage sur une validation
+
+def val_rmse(P, R_val):
+    m = ~np.isnan(R_val)
+    return rmse(P[m], R_val[m])
+
+
+def tune_slope_one(R_fit, R_val, B_fit, grid):
+    """λ de plus petit RMSE de validation. Un seul fit : λ n'intervient que dans predict."""
+    model = SlopeOne(config.SLOPE_ONE_WEIGHTED).fit(R_fit, baseline=B_fit)
+    scores = {lam: val_rmse(model.predict(lam=lam), R_val) for lam in grid}
+    return min(scores, key=scores.get)
+
+
+def fit_als(R, B, k, lam):
+    """Biais + ALS sur les résidus R − B (NaN hors observations), borné à [0,5 ; 5]."""
+    P, Q, _ = als(R - B, k=k, lam=lam, n_iters=config.ALS_ITERS, verbose=False)
+    return np.clip(B + P @ Q.T, 0.5, 5.0)
+
+
+def tune_als(R_fit, R_val, B_fit, grid):
+    """(k, λ) de plus petit RMSE de validation."""
+    scores = {(k, lam): val_rmse(fit_als(R_fit, B_fit, k, lam), R_val) for k, lam in grid}
+    return min(scores, key=scores.get)
+
+
+def tuned(R_tr, seed):
+    """Découpe R_tr, règle les deux modèles sur la validation, réentraîne sur tout R_tr.
+    Renvoie les prédictions et les hyperparamètres choisis."""
+    R_fit, R_val = split_observed(R_tr, frac=config.VAL_FRAC, seed=seed + 100)
+    B_fit = fit_baseline(R_fit)                   # baseline sans les notes de validation : pas de fuite
+    lam_so = tune_slope_one(R_fit, R_val, B_fit, SLOPE_GRID)
+    k, lam_als = tune_als(R_fit, R_val, B_fit, ALS_GRID)
+    B = fit_baseline(R_tr)
+    preds = {"Slope One adapté réglé (nous)": SlopeOne(config.SLOPE_ONE_WEIGHTED, lam_so).fit(R_tr, baseline=B).predict(),
+             "Biais + ALS réglé (nous)": fit_als(R_tr, B, k, lam_als)}
+    return preds, {"slope_one_lam": lam_so, "als_k": k, "als_lam": lam_als}
 
 
 # ----------------------------------------------------------------------------- surprise
@@ -87,7 +132,7 @@ def rmse(pred, truth):
 def main():
     R, G = np.load(DATA / "ratings.npy"), np.load(DATA / "genres.npy")
     OUT.mkdir(parents=True, exist_ok=True)
-    rows = []
+    rows, choices = [], []
     for seed in SEEDS:
         R_tr, R_te = split_observed(R, frac=TEST_FRAC, seed=seed)
         cells = np.where(~np.isnan(R_te))
@@ -98,6 +143,12 @@ def main():
         for name, P in ours(R_tr, G).items():
             preds[name] = P[cells]
         print(f"graine {seed} : nos modèles en {time.perf_counter() - t0:.0f} s", flush=True)
+        t0 = time.perf_counter()
+        tuned_preds, chosen = tuned(R_tr, seed)
+        for name, P in tuned_preds.items():
+            preds[name] = P[cells]
+        choices.append({"seed": seed, **chosen})
+        print(f"graine {seed} : réglage en {time.perf_counter() - t0:.0f} s, choix {chosen}", flush=True)
         for name, make in surprise_models().items():
             t0 = time.perf_counter()
             preds[name] = surprise_predict(make, R_tr, cells)
@@ -111,10 +162,10 @@ def main():
         w = csv.DictWriter(f, fieldnames=list(rows[0]))
         w.writeheader()
         w.writerows(rows)
-    write_markdown(rows, R)
+    write_markdown(rows, R, choices)
 
 
-def write_markdown(rows, R):
+def write_markdown(rows, R, choices):
     names = list(dict.fromkeys(r["model"] for r in rows))
     by = {n: [r for r in rows if r["model"] == n] for n in names}
     order = sorted(names, key=lambda n: np.mean([r["rmse"] for r in by[n]]))
@@ -123,7 +174,8 @@ def write_markdown(rows, R):
         "# Benchmark public : MovieLens ml-latest-small",
         "",
         f"{R.shape[0]} utilisateurs × {R.shape[1]} films, {obs.sum()} notes (densité {obs.mean():.2%}). "
-        f"5 découpages 80/20 (graines 0 à 4), aucun réglage sur ces données. "
+        f"5 découpages 80/20 (graines 0 à 4). Sans la mention « réglé », aucun réglage sur ces données ; "
+        f"« réglé » : hyperparamètres choisis sur une validation tirée du train, jamais sur le test. "
         f"Films rares : au plus 2 notes dans l'entraînement ({by[REF][0]['n_rare']} notes de test sur "
         f"{by[REF][0]['n_test']} pour la graine 0). Produit par `scripts/benchmark_public.py`.",
         "",
@@ -141,6 +193,9 @@ def write_markdown(rows, R):
         name = f"**{n}**" if n == REF else n
         lines.append(f"| {name} | {r.mean():.4f} ± {r.std(ddof=1):.4f} | {rr.mean():.4f} ± {rr.std(ddof=1):.4f} "
                      f"| {delta} |")
+    lines += ["", "Hyperparamètres choisis sur la validation, par découpage :", "",
+              "| graine | λ Slope One | k ALS | λ ALS |", "|---|---|---|---|"]
+    lines += [f"| {c['seed']} | {c['slope_one_lam']:g} | {c['als_k']} | {c['als_lam']:g} |" for c in choices]
     (OUT / "benchmark.md").write_text("\n".join(lines) + "\n")
     print("\n".join(lines))
 

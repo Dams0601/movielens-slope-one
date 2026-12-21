@@ -137,3 +137,18 @@ def test_unrated_movie_gets_its_genre_prior():
     assert b_i[3] == pytest.approx(prior[3])  # sans aucune note, b_i est exactement l'a priori
     _, _, b_i_plain = fit_biases(R, lam_u=1.0, lam_i=1.0, n_iters=20)
     assert b_i_plain[3] == 0.0                # alors que les biais classiques le ramènent à 0
+
+
+# --- Réglage du benchmark public ---------------------------------------------
+
+def test_tune_slope_one_picks_the_best_validation_lambda(sparse_ratings):
+    sys.path.insert(0, str(ROOT / "scripts"))
+    from benchmark_public import SlopeOne, tune_slope_one, val_rmse
+    R_fit, R_val = split_observed(sparse_ratings, frac=0.2, seed=0)
+    B = fit_baseline(R_fit)
+    grid = [1, 10, 100, 1000]
+    best = tune_slope_one(R_fit, R_val, B, grid)
+    assert best in grid
+    model = SlopeOne(True).fit(R_fit, baseline=B)
+    scores = [val_rmse(model.predict(lam=lam), R_val) for lam in grid]
+    assert val_rmse(model.predict(lam=best), R_val) == pytest.approx(min(scores))
