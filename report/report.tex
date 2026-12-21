@@ -1,0 +1,257 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[english]{babel}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage[margin=2cm]{geometry}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage[table]{xcolor}
+\usepackage[hidelinks]{hyperref}
+\usepackage{enumitem}
+\setlist{nosep,leftmargin=*}
+\captionsetup{font=small,labelfont=bf}
+\setlength{\parskip}{3pt}
+
+\definecolor{koren}{HTML}{237245}
+\definecolor{lemire}{HTML}{2558C4}
+\definecolor{ours}{HTML}{C2491F}
+
+\newcommand{\Uset}{\mathcal{U}}
+\newcommand{\Iset}{\mathcal{I}}
+
+\begin{document}
+
+%======================== COVER PAGE ========================
+\begin{titlepage}
+\centering
+\vspace*{3cm}
+{\large Master IASD -- DataLab, Assignment A1: Collaborative Filtering\par}
+\vspace{1.5cm}
+{\LARGE\bfseries Knowing when not to trust the neighbours:\\[4pt] Slope One on a 1\%-dense rating matrix\par}
+\vspace{1.5cm}
+{\large Group 7 -- \emph{The Outliers}\par}
+\vspace{0.5cm}
+{\large Erwan Biscos \quad Aïssata Guindo \quad Damien Roy\par}
+\vfill
+{\large 22 October 2026\par}
+\end{titlepage}
+
+%======================== 1. DATA ========================
+\section{Introduction and data}
+
+We complete a MovieLens rating matrix $R$ of $|\Uset| = 610$ users and $|\Iset| = 4\,980$ movies, with ratings from 0.5 to 5 in half-star steps. We write $R_{iu}$ for the rating of user $u$ on movie $i$, $\Uset_i$ for the users who rated $i$, $\Iset_u$ for the movies rated by $u$, and $c_{ij} = |\Uset_i \cap \Uset_j|$ for the number of users who rated both $i$ and $j$.
+
+\begin{minipage}[t]{0.52\textwidth}
+\vspace{0pt}
+The defining feature of this dataset is its \textbf{sparsity}. Only 1.04\,\% of the matrix is observed (31\,598 training ratings). A movie has a median of \textbf{3 ratings}, and 46\,\% of movies have at most 2. Among the movie pairs $(i,j)$ actually used to predict validation ratings, \textbf{66\,\% have no co-rating at all} ($c_{ij}=0$), and 5.7\,\% of validation cells have no co-rated pair whatsoever.
+
+This report is built around one question: \emph{how much should a model trust the little data it has?} We compare a regularised bias model, matrix factorisation by ALS, and Slope One~\cite{lemire2005}, which we adapt so that it falls back on the bias model when co-ratings are scarce.
+\end{minipage}\hfill
+\begin{minipage}[t]{0.45\textwidth}
+\vspace{0pt}
+\centering
+\includegraphics[width=\linewidth]{figures/ratings_per_movie.pdf}
+\captionof{figure}{Most movies have very few ratings.}
+\label{fig:data}
+\end{minipage}
+
+%======================== 2. PROTOCOL ========================
+\section{Experimental protocol}
+
+\begin{itemize}
+\item \textbf{Splits.} 15\,\% of the training ratings, drawn at random (seed 0), form a validation set (26\,859 / 4\,739 ratings). \emph{All} hyperparameters are tuned on it. The test set (31\,598 ratings) is used once, at the end, with models refitted on the full training set.
+\item \textbf{Metrics.} RMSE on unrounded predictions clipped to $[0.5, 5]$; RMSE and accuracy after rounding to the nearest half star; running time of fitting plus predicting the full matrix.
+\item \textbf{Robustness.} Paired bootstrap (2\,000 resamples) for differences between models, and three random validation splits.
+\item \textbf{Platform setting.} The evaluation platform feeds train and test \emph{merged} as input. We simulate it in Section~\ref{sec:discussion}.
+\end{itemize}
+
+%======================== 3. BASELINES ========================
+\section{Baselines}
+
+The global mean reaches a validation RMSE of 1.026. The \textbf{bias model}~\cite{koren2008} predicts $B_{iu} = \mu + b_u + b_i$, where the biases minimise a squared error with penalties $\lambda_u \sum_u b_u^2 + \lambda_i \sum_i b_i^2$. We solve it by alternating closed-form updates,
+\[
+b_i = \frac{\sum_{u\in\Uset_i} (R_{iu} - \mu - b_u)}{|\Uset_i| + \lambda_i},\qquad
+b_u = \frac{\sum_{i\in\Iset_u} (R_{iu} - \mu - b_i)}{|\Iset_u| + \lambda_u}.
+\]
+A grid search gives $\lambda_u = \lambda_i = 4$. Ten alternations instead of one improve the validation RMSE from 0.8754 to \textbf{0.8715}. The penalty is what lets a movie with one rating keep a bias close to zero instead of copying that single rating.
+
+%======================== 4. ALS ========================
+\section{Matrix factorisation by ALS}
+
+We factorise the bias residuals $E = R - B$ as $E \approx PQ^\top$, with $P \in \mathbb{R}^{|\Uset|\times k}$ and $Q \in \mathbb{R}^{|\Iset|\times k}$, by minimising $\sum_{(i,u)\ \text{observed}} (E_{iu} - p_u^\top q_i)^2 + \lambda(\|P\|_F^2 + \|Q\|_F^2)$. Alternating Least Squares fixes $Q$ and solves one ridge regression per user, then the converse, for 15 iterations. We validated it first on synthetic low-rank data (hidden-entry RMSE 0.011 for a signal of standard deviation 1.64).
+
+\begin{minipage}[t]{0.52\textwidth}
+\vspace{0pt}
+Figure~\ref{fig:als} shows the grid over $k$ and $\lambda$. Small $\lambda$ overfits badly ($k=50$, $\lambda=1$: train RMSE 0.12, validation 0.90). From $\lambda = 20$ on, the factors shrink to zero and ALS collapses exactly onto the bias model (train RMSE 0.7954 for every $k$). The best setting, $k = 50$, $\lambda = 10$, reaches a validation RMSE of \textbf{0.8697}: only 0.002 below the biases. A gradient-descent factorisation of the centred ratings, without biases, only reached 0.95 and required careful step-size tuning, so we kept ALS.
+\end{minipage}\hfill
+\begin{minipage}[t]{0.45\textwidth}
+\vspace{0pt}
+\centering
+\includegraphics[width=\linewidth]{figures/als_grid.pdf}
+\captionof{figure}{ALS on bias residuals (validation).}
+\label{fig:als}
+\end{minipage}
+
+%======================== 5. SLOPE ONE ========================
+\section{Slope One and our adaptation}
+
+\subsection{The method of the paper}
+Slope One~\cite{lemire2005} predicts a rating from another one with a predictor of slope one, $f(x) = x + b$. The least-squares offset $b$ is the average difference between two movies over the users who rated both:
+\[
+\mathrm{dev}_{ij} = \frac{1}{c_{ij}} \sum_{v \in \Uset_i \cap \Uset_j} (R_{iv} - R_{jv}).
+\]
+Each movie $j$ already rated by $u$ gives one estimate $R_{ju} + \mathrm{dev}_{ij}$. \textbf{Weighted Slope One} averages them, giving more weight to offsets supported by more users:
+\[
+\hat R_{iu} = \frac{\sum_{j \in \Iset_u} c_{ij}\,(\mathrm{dev}_{ij} + R_{ju})}{\sum_{j \in \Iset_u} c_{ij}}.
+\]
+
+\begin{figure}[h]
+\centering
+\begin{minipage}[c]{0.38\textwidth}
+\centering\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabular}{l|ccc}
+ & \emph{Toy Story} & \emph{Alien} & \emph{Jumanji}\\
+\hline
+Alice & 4 & 3 & 5\\
+Bob   & 3 &   & 3\\
+Carla & 4 &   & 5\\
+Emma  &   & 3 & 5\\
+\hline
+\rowcolor{lemire!12}\textbf{David} & \textbf{2} & \textbf{4} & \textcolor{ours}{\textbf{?}}\\
+\end{tabular}
+\end{minipage}%
+\hfill
+\begin{minipage}[c]{0.58\textwidth}
+\small
+\textbf{1. Offsets} over the co-raters of each pair:
+\[
+\begin{aligned}
+\mathrm{dev}_{J,T} &= \frac{(5-4) + (3-3) + (5-4)}{3} = +0.67, & c_{J,T} &= 3,\\
+\mathrm{dev}_{J,A} &= \frac{(5-3) + (5-3)}{2} = +2, & c_{J,A} &= 2.
+\end{aligned}
+\]
+\textbf{2. One estimate per movie rated by David:}
+$2 + 0.67 = 2.67$ (from \emph{Toy Story}) and $4 + 2 = 6$ (from \emph{Alien}).
+
+\smallskip
+\textbf{3. Weighted average:}
+\[
+\hat R_{J,\text{David}} = \frac{3 \times 2.67 + 2 \times 6}{3 + 2} = \textcolor{ours}{\mathbf{4.0}}
+\quad(\text{unweighted: } 4.33).
+\]
+\end{minipage}
+\caption{Weighted Slope One on a toy example: predicting David's rating of \emph{Jumanji}. Only co-raters count: Emma plays no role in $\mathrm{dev}_{J,T}$, Bob and Carla none in $\mathrm{dev}_{J,A}$.}
+\label{fig:example}
+\end{figure}
+
+\textbf{Variants of the paper that we do not use.} Section~3.4 of~\cite{lemire2005} also proposes a simplified Slope One, $\hat R_{iu} = \bar R_u + \frac{1}{|\mathcal J_{iu}|}\sum_{j\in\mathcal J_{iu}} \mathrm{dev}_{ij}$ with $\mathcal J_{iu} = \{j \in \Iset_u : c_{ij} > 0\}$ and $\bar R_u$ the mean rating of user $u$. It replaces the ratings $R_{ju}$ by the user's mean, which is only justified when almost all pairs of movies are co-rated, so that $\mathcal J_{iu}$ is essentially $\Iset_u$. This is not relevant here: $66\,\%$ of the pairs have $c_{ij}=0$, so $\mathcal J_{iu}$ is far from $\Iset_u$. We therefore use the exact form, which averages $R_{ju} + \mathrm{dev}_{ij}$ over $j \in \mathcal J_{iu}$. We did not implement Bi-Polar Slope One~\cite[Sec.~3.6]{lemire2005} either: it splits each user's ratings into liked and disliked (above or below the user's mean) and computes offsets only between movies that co-raters both liked or both disliked. This further shrinks $c_{ij}$, which is already tiny here.
+
+\subsection{Why it fails here}
+On our data, an offset often rests on one or two users, yet the weighted average trusts it fully once it is the only one available. Both the unweighted and the weighted versions of the paper are therefore \emph{worse than the bias model} (validation 0.948 for the weighted version, against 0.8715). The damage concentrates on rare movies: on movies with 1--2 training ratings, the validation RMSE is 1.19, against 0.94 for the biases. When no co-rated pair exists, the method has nothing to say at all.
+
+\subsection{Our adaptation: residuals and shrinkage}
+We make two changes: we apply Slope One to the bias residuals $E = R - B$ of Section~3, and we add a shrinkage term $\lambda$ to the denominator:
+\[
+\hat R_{iu} = \mathrm{clip}_{[0.5,5]}\!\left(
+\textcolor{koren}{B_{iu}} +
+\frac{\sum_{j\in\Iset_u} \textcolor{lemire}{c_{ij}}\,\big(\textcolor{ours}{\mathrm{dev}^E_{ij}} + \textcolor{ours}{E_{ju}}\big)}
+{\textcolor{lemire}{\sum_{j\in\Iset_u} c_{ij}} + \textcolor{ours}{\lambda}}\right),
+\qquad
+\mathrm{dev}^E_{ij} = \frac{1}{c_{ij}} \sum_{v \in \Uset_i\cap\Uset_j} (E_{iv} - E_{jv}),
+\]
+with colours marking what comes from \textcolor{koren}{Koren~\cite{koren2008}}, from \textcolor{lemire}{Lemire and Maclachlan~\cite{lemire2005}}, and from \textcolor{ours}{us}.
+
+\textbf{The residuals alone change nothing.} With $\lambda = 0$, the formula is algebraically identical to the paper's: in $\mathrm{dev}^E_{ij}$ the user bias $b_v$ cancels, so $\mathrm{dev}^E_{ij} + E_{ju} = \mathrm{dev}_{ij} + R_{ju} - B_{iu}$ for every $j$, and $B_{iu}$ is added back. The small gap in Table~\ref{tab:ablation} (0.948 vs 0.941) only comes from cells without any co-rated pair, where the paper's formula is undefined and we return $B_{iu}$, and from clipping. Their role is to give the shrinkage a meaningful target: \textbf{$\lambda$ acts like $\lambda$ fictitious co-raters voting for ``no correction''}, which pulls the prediction towards the bias model $B_{iu}$ when the total support $\sum_j c_{ij}$ is small, and leaves it almost unchanged when it is large. When no co-rated pair exists, the prediction is exactly $B_{iu}$. Equivalently, $\hat R_{iu} = (1-\alpha_{iu})\,B_{iu} + \alpha_{iu}\,\mathrm{WSO}_{iu}$ with $\alpha_{iu} = \sum_j c_{ij} / (\sum_j c_{ij} + \lambda)$: a mix of the bias model and the paper, weighted by the support. The correction is also the minimiser of $\sum_j c_{ij}(e_j - x)^2 + \lambda x^2$, with $e_j = \mathrm{dev}^E_{ij} + E_{ju}$: the paper's least squares with a ridge penalty, like the biases and ALS.
+
+The whole matrix is predicted with three products of dense matrices ($C = (c_{ij})$ and $D = (\mathrm{dev}^E_{ij})$ are $|\Iset|\times|\Iset|$, about 100\,MB in float32), in 2.3\,s. The cost is $O(|\Iset|^2|\Uset|)$ in one pass, without iterations, against $O(|\Omega| k^2 + (|\Uset|+|\Iset|)k^3)$ per ALS iteration ($\Omega$ the observed ratings), repeated 15 times.
+
+\begin{minipage}[t]{0.47\textwidth}
+\vspace{0pt}
+\centering
+\small
+\begin{tabular}{lcc}
+\toprule
+Validation RMSE & $\lambda = 0$ & $\lambda$ tuned \\
+\midrule
+Raw ratings & 0.9484 & 0.9104 ($\lambda{=}50$) \\
+Bias residuals & 0.9407 & \textbf{0.8675} ($\lambda{=}200$) \\
+\midrule
+Biases only & \multicolumn{2}{c}{0.8715} \\
+\bottomrule
+\end{tabular}
+\captionof{table}{Ablation of the two changes.}
+\label{tab:ablation}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.5\textwidth}
+\vspace{0pt}
+\centering
+\includegraphics[width=\linewidth]{figures/lambda_curve.pdf}
+\captionof{figure}{Validation RMSE against $\lambda$.}
+\label{fig:lambda}
+\end{minipage}
+
+\smallskip
+Table~\ref{tab:ablation} and Figure~\ref{fig:lambda} separate the two effects. On raw ratings, shrinking helps a little but quickly degrades, because its target ignores user and movie effects. On residuals, the curve is flat between $\lambda = 200$ and $400$ and every value $\lambda \geq 100$ beats the biases. We keep $\lambda = 200$.
+
+%======================== 6. RESULTS ========================
+\section{Results}
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{lcccc}
+\toprule
+& \multicolumn{3}{c}{Local test set} & Platform\\
+\cmidrule(lr){2-4}\cmidrule(lr){5-5}
+Method & RMSE & Accuracy & Time & RMSE\\
+\midrule
+Global mean & 1.0369 & 0.0\,\% & 0.0\,s & --\\
+Biases & 0.8751 & 24.4\,\% & 0.3\,s & --\\
+Biases + ALS ($k{=}50$, $\lambda{=}10$) & 0.8707 & 24.8\,\% & 4.6\,s & 0.861\\
+Slope One, unweighted (paper) & 0.9297 & 23.9\,\% & 2.1\,s & --\\
+Weighted Slope One (paper) & 0.9258 & 24.3\,\% & 2.5\,s & 0.878\\
+\textbf{Adapted Slope One (ours, $\lambda{=}200$)} & \textbf{0.8678} & \textbf{24.8\,\%} & 2.3\,s & \textbf{0.855}\\
+\midrule
+\emph{Item-item $k$-NN on residuals, for reference} & 0.8705 & 24.8\,\% & 5.6\,s & 0.842\\
+\bottomrule
+\end{tabular}
+\caption{Results. Local test: models refitted on the full training set and evaluated once. Platform: train and test merged as input, hidden scoring set; the instructor's reference reaches 0.850 in 146\,s.}
+\label{tab:results}
+\end{table}
+
+Our adapted Slope One is the best model on our local test set, and twice as fast as ALS. The gains are small but significant: the paired bootstrap gives a mean MSE reduction of $0.0126$ over the biases (95\,\% CI $[0.0105, 0.0148]$), $0.0051$ over ALS ($[0.0024, 0.0076]$) and $0.0047$ over the $k$-NN ($[0.0024, 0.0068]$). The ranking biases $<$ ALS $<$ adapted Slope One holds on all three validation splits (seed 0: 0.8715 / 0.8697 / 0.8675; seed 1: 0.8864 / 0.8836 / 0.8813; seed 2: 0.8869 / 0.8861 / 0.8803). Rounding to half stars always hurts the RMSE (0.8678 $\to$ 0.8802 for our method), so the submitted matrix is not rounded.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.92\linewidth]{figures/popularity.pdf}
+\caption{Test RMSE by number of training ratings of the movie.}
+\label{fig:popularity}
+\end{figure}
+
+Figure~\ref{fig:popularity} shows \emph{where} the methods differ. The paper's Weighted Slope One collapses on rare movies (1.15 on movies with 1--2 ratings) and only matches the others on popular ones. Our version is never worse than the biases in any bucket, and it gains the most on popular movies (0.855 $\to$ 0.843), where offsets rest on many users.
+
+%======================== 7. DISCUSSION ========================
+\section{Discussion and limitations}
+\label{sec:discussion}
+
+\textbf{A plateau around 0.87.} All reasonable models lie within 0.008 of each other, and even on movies with more than 20 ratings the best RMSE is 0.843. The remaining error is therefore not mainly due to sparsity: it likely reflects the noise of the ratings themselves. Beyond the user and movie biases, the collaborative signal available in 31\,598 ratings is weak, which is also why ALS barely improves on the biases.
+
+\textbf{Platform setting.} We simulated the platform input by merging the training set with 85\,\% of the test set (58\,457 ratings) and evaluating on the remaining 15\,\%. The biases reach 0.8352 and our method 0.8288 with $\lambda = 200$. The optimal $\lambda$ moves to 800 (0.8260): with twice as many ratings, the support $\sum_j c_{ij}$ of every prediction roughly doubles, so $\lambda$ must grow to keep the same level of trust. The cost of keeping $\lambda = 200$ is small ($+0.0028$), and the full prediction still takes 2.3\,s.
+
+\textbf{More data favours richer neighbourhoods.} On the platform itself, the ranking changes (Table~\ref{tab:results}): the item-item $k$-NN (0.842) overtakes our method (0.855), while ALS (0.861) stays behind it. With twice as many ratings, the $k$-NN's similarities rest on more co-raters and become reliable enough to select the few relevant neighbours of each movie. Slope One, in contrast, learns a single offset per pair of movies, shared by all users and averaged over all of them: with little data this rigidity protects it, but with more data it caps what the model can capture. Slope One wins when data is scarce; more flexible neighbourhood models take over when it arrives.
+
+\textbf{Limitations.} The method cannot help the 5.7\,\% of cells without any co-rated pair, where it returns the biases. It stores two $|\Iset| \times |\Iset|$ matrices, which would not scale to a much larger catalogue without sparse storage. Finally, movie genres are not used; they are the natural source of information for movies without co-ratings.
+
+\section{Conclusion}
+On a 1\%-dense matrix, the key ingredient of every model we studied is regularisation: the penalties of the biases, the $\lambda$ of ALS, and our shrinkage of Slope One. Taken as published, Slope One trusts offsets computed from one or two users and loses to a simple bias model. Expressed around the bias model and shrunk towards it, it becomes our best and one of our fastest models, without ever degrading the baseline. Its advantage, however, is tied to scarcity: with twice as many ratings, on the platform, the item-item $k$-NN overtakes it.
+
+\begin{thebibliography}{9}\small
+\bibitem{lemire2005} D.~Lemire and A.~Maclachlan. Slope One Predictors for Online Rating-Based Collaborative Filtering. \emph{SIAM International Conference on Data Mining (SDM)}, 2005.
+\bibitem{koren2008} Y.~Koren. Factorization Meets the Neighborhood: a Multifaceted Collaborative Filtering Model. \emph{ACM SIGKDD}, 2008.
+\end{thebibliography}
+
+\end{document}

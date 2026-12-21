@@ -1,0 +1,229 @@
+\documentclass[aspectratio=169,11pt,xcolor=table]{beamer}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+% \usepackage{lmodern} % uncomment on your machine / Overleaf
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+% xcolor (with table option) is loaded by beamer via xcolor=table
+\usepackage{graphicx}
+
+% ---------- Look ----------
+\usetheme{default}
+\setbeamertemplate{navigation symbols}{}
+\definecolor{navy}{RGB}{38,58,120}
+\definecolor{koren}{RGB}{46,139,87}
+\definecolor{lemire}{RGB}{52,101,200}
+\definecolor{ours}{RGB}{214,90,40}
+\definecolor{softbg}{RGB}{236,239,248}
+\setbeamercolor{frametitle}{fg=navy}
+\setbeamercolor{title}{fg=navy}
+\setbeamercolor{structure}{fg=navy}
+\setbeamerfont{frametitle}{series=\bfseries,size=\Large}
+\setbeamertemplate{itemize items}[triangle]
+\setbeamertemplate{footline}{%
+  \hfill\color{gray}\scriptsize Group 7 -- The Outliers \quad \insertframenumber/\inserttotalframenumber\hspace{1em}\vspace{0.6em}}
+
+% Figure with fallback box
+\newcommand{\fig}[3]{%
+  \IfFileExists{#1}{\includegraphics[width=#2]{#1}}{%
+    \fcolorbox{gray}{gray!10}{\parbox[c][#3][c]{\dimexpr#2-2\fboxsep-2\fboxrule}{\centering\color{gray}\small missing file: \texttt{\detokenize{#1}}}}}}
+
+% Big-number tile: {number}{caption}
+\newcommand{\stat}[2]{%
+  \colorbox{softbg}{\parbox[c][2.6cm][c]{0.27\textwidth}{\centering
+    {\fontsize{26}{30}\selectfont\bfseries\color{navy}#1}\\[0.5em]
+    {\small #2}}}}
+
+\title{Knowing when not to trust the neighbours}
+\subtitle{Slope One on a 1\%-dense rating matrix}
+\author{Erwan Biscos \and A\"issata Guindo \and Damien Roy}
+\institute{Master IASD -- DataLab, Assignment A1}
+\date{22 October 2026}
+
+\begin{document}
+
+% =====================================================================
+\begin{frame}
+  \titlepage
+\end{frame}
+%=======================================================================
+\begin{frame}{The paper: Slope One (Lemire \& Maclachlan, 2005)}
+  Predict a rating from another one with $f(x) = x + b$ \;(slope \emph{one}).
+
+\bigskip
+\textbf{1. Average deviation between movies $i$ and $j$}, over the $c_{ij}$ users who rated both
+\[
+\mathrm{dev}_{ij} = \frac{1}{c_{ij}} \sum_{v \in \mathcal{U}_i\cap\mathcal{U}_j} (R_{iv} - R_{jv})
+\]
+\textbf{2. Slope One}: average of the estimates $\mathrm{dev}_{ij} + R_{ju}$ given by the movies $j$ that $u$ rated  \[
+\hat R_{iu} = \frac{\sum_{j\in\mathcal{J}_{iu}} (\mathrm{dev}_{ij} + R_{ju})}{\lvert \mathcal{J}_{iu} \rvert}
+\]
+\begin{flalign*}
+& \mathcal{J}_{iu} = \{\, j \in \mathcal{I}_u \;:\; c_{ij} > 0 \,\} &
+\end{flalign*}
+\end{frame}
+
+%=======================================================================
+\begin{frame}{Toy example: predicting David's rating of \emph{Titanic}}
+\vspace{0.4em}
+\begin{columns}[T]
+
+% ---------------- Left: data ----------------
+\begin{column}{0.50\textwidth}
+{\large\textcolor{navy}{\textbf{1. Rating matrix}} $R$ \;($4\times4$)}
+
+\vspace{0.8em}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.25}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+& Inception & \shortstack{Dark\\Knight} & Memento & \textcolor{ours}{\textbf{Titanic}}\\
+\midrule
+        Alice   & 5 & 4 & --  & 2 \\
+        Bob     & -- & --  & 4 & --  \\
+        Charlie & 4 & 2 & --  & 1 \\
+
+\rowcolor{softbg}
+\textbf{David} & \textcolor{lemire}{\textbf{4}} & \textcolor{lemire}{\textbf{5}} & -- & \textcolor{ours}{\textbf{?}} \\
+\midrule
+\end{tabular}
+
+\vspace{1.2em}
+\raggedright
+\scriptsize
+\textcolor{lemire}{$\blacksquare$} what David rated \quad
+\textcolor{ours}{$\blacksquare$} what we predict
+
+\vspace{0.6em}
+\textcolor{gray}{We only use the deviation to movies David rated (Inception, Dark Knight).
+      Memento is ignored: David did not rate it. ($\lvert \mathcal{J}_{iu} \rvert = 2$)}
+\end{column}
+
+% ---------------- Right: computation ----------------
+\begin{column}{0.46\textwidth}
+{\large\textcolor{navy}{\textbf{2. Gaps to Titanic}}}
+
+\footnotesize
+      Alice and Charlie rated both movies of each pair, so $c_{ij}=2$.
+\small
+\[
+\mathrm{dev}_{\text{Tit},\text{Inc}} = \frac{(2-5)+(1-4)}{2} = \textbf{-3.0}
+\]
+\[
+\mathrm{dev}_{\text{Tit},\text{DK}} = \frac{(2-4)+(1-2)}{2} = \textbf{-1.5}
+\]
+
+{\large\textcolor{navy}{\textbf{3. Slope One}}}
+\small
+\[
+\hat R_{\text{Tit},\text{David}}
+= \frac{(-3.0 + \textcolor{lemire}{4}) + (-1.5 + \textcolor{lemire}{5})}{2}
+= \frac{4.5}{2}
+\]
+
+\centering
+\colorbox{softbg}{\parbox[c][1.2cm][c]{0.7\columnwidth}{\centering
+{\Large $\hat R_{\text{Tit},\text{David}} = $ \textcolor{ours}{\textbf{2.25}}}}}
+\end{column}
+
+\end{columns}
+\end{frame}
+% =====================================================================
+% =====================================================================
+\begin{frame}{Why Slope One?}
+  \centering
+  {\large Five goals set by the authors}
+
+  \vfill
+  \begin{minipage}{0.82\textwidth}
+    \begin{itemize}
+      \setlength\itemsep{0.7em}
+      \item \textbf{Simple and interpretable} \\
+            $f(x) = x + b$, so very few parameters to learn
+      \item \textbf{Updatable on the fly}
+      \item \textbf{Fast at query time}
+      \item \textbf{Works for new users}
+      \item \textbf{Accurate}
+    \end{itemize}
+  \end{minipage}
+
+  \vfill
+  {\color{gray}\scriptsize Lemire \& Maclachlan, SDM 2005 \quad MovieLens MAE: Slope One 0.188 / Pearson 0.190 / bias from mean 0.191}
+\end{frame}
+
+% =====================================================================
+\begin{frame}{Why it fails}
+  \centering
+  \stat{1\%}{of the matrix observed}\hfill
+  \stat{3}{ratings per movie\\(median)}\hfill
+  \stat{66\%}{of movie pairs share\\no user}
+
+  \vfill
+  {\Large Offsets rest on \textbf{1 or 2 users}}
+
+  \vfill
+  \begin{tabular}{@{}lcc@{}}
+    \toprule
+    Test set & RMSE & Accuracy\\
+    \midrule
+    Global mean          & 1.037 & 0.0\%\\
+    Weighted Slope One   & \textcolor{ours}{\textbf{0.926}} & 24.3\%\\
+    Biases               & \textbf{0.875} & 24.4\%\\
+    \bottomrule
+  \end{tabular}
+  \vfill
+\end{frame}
+
+
+% =====================================================================
+\begin{frame}{Our adaptation}
+\centering
+\vfill
+{\color{gray} Weighted Slope One \quad (Lemire \& Maclachlan, 2005)}
+{\LARGE
+\[
+\hat R_{iu} =
+\frac{\sum_{j} \textcolor{lemire}{c_{ij}}\,\bigl(\textcolor{lemire}{\mathrm{dev}_{ij}} + R_{ju}\bigr)}
+{\sum_{j} \textcolor{lemire}{c_{ij}}}
+\]}
+\vfill
+{\color{gray} Ours: residuals and shrinkage}\\[0.6em]
+\colorbox{softbg}{\parbox{0.82\textwidth}{\centering\LARGE\vspace{-0.4em}
+\[
+\hat R_{iu} = \textcolor{koren}{B_{iu}} +
+\frac{\sum_{j} \textcolor{lemire}{c_{ij}}\,\bigl(\textcolor{ours}{\mathrm{dev}^{E}_{ij}} + \textcolor{ours}{E_{ju}}\bigr)}
+{\sum_{j} \textcolor{lemire}{c_{ij}} + \textcolor{ours}{\boldsymbol{\lambda}}}
+\]\vspace{-0.9em}}}
+\vspace{0.8em}
+\vfill
+$\textcolor{koren}{B_{iu} = \mu + b_u + b_i}$ \;(Koren, 2008)
+\qquad
+$\textcolor{ours}{E = R - B}$
+\vfill
+\end{frame}
+
+% =====================================================================
+\begin{frame}{Results}
+\centering
+\vfill
+{\Large
+\renewcommand{\arraystretch}{1.35}
+\begin{tabular}{@{}p{0.5\textwidth}>{\centering\arraybackslash}p{0.15\textwidth}>{\centering\arraybackslash}p{0.15\textwidth}@{}}
+\toprule
+    Local test set & RMSE & Time\\
+\midrule
+    Biases                     & 0.875 & 0.3 s\\
+    Biases + ALS               & 0.871 & 4.6 s\\
+    Weighted Slope One (paper) & 0.926 & 2.5 s\\
+\rowcolor{softbg}\textbf{Ours} & \textbf{0.868} & \textbf{2.3 s}\\
+\bottomrule
+\end{tabular}}
+\vfill
+{\large Evaluation platform: \textbf{0.855} in \textbf{2.2 s}}
+\vfill
+\end{frame}
+\end{document}
