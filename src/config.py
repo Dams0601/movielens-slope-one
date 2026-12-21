@@ -5,9 +5,6 @@ par des assert que ce qu'il sélectionne sur la validation coïncide avec ce fic
 """
 
 # Protocole
-from tkinter import FALSE
-
-
 VAL_FRAC = 0.15          # part des notes du train mise de côté pour la validation
 SEED = 0                 # graine du découpage train / validation
 
