@@ -9,6 +9,8 @@ Sorties dans data/public/ :
 """
 import csv
 import io
+import ssl
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -22,8 +24,16 @@ OUT = Path(__file__).resolve().parent.parent / "data" / "public"
 def download(url=URL, cache=OUT / "ml-latest-small.zip"):
     if not cache.exists():
         cache.parent.mkdir(parents=True, exist_ok=True)
-        with urllib.request.urlopen(url, timeout=60) as r:
-            cache.write_bytes(r.read())
+        try:
+            with urllib.request.urlopen(url, timeout=60) as r:
+                data = r.read()
+        except urllib.error.URLError as e:
+            # le serveur de GroupLens envoie parfois une chaîne de certificats incomplète : on retente en HTTP
+            if not isinstance(e.reason, ssl.SSLError):
+                raise
+            with urllib.request.urlopen(url.replace("https://", "http://"), timeout=60) as r:
+                data = r.read()
+        cache.write_bytes(data)
     return zipfile.ZipFile(cache)
 
 
