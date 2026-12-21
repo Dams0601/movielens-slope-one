@@ -1,0 +1,33 @@
+name: benchmark public
+
+# Benchmark sur MovieLens ml-latest-small (téléchargé depuis GroupLens) : nos modèles contre surprise.
+# Les résultats (results/public/) sont recommités sur main.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["scripts/movielens_public.py", "scripts/benchmark_public.py", "src/**"]
+
+permissions:
+  contents: write
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt pandas scikit-surprise
+      - run: python scripts/movielens_public.py
+      - run: python scripts/benchmark_public.py
+      - name: Commit des résultats
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add results/public
+          git diff --cached --quiet || git commit -m "Résultats du benchmark public (MovieLens ml-latest-small)"
+          git push

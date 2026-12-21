@@ -111,3 +111,29 @@ def test_generate_script_end_to_end(tmp_path, sparse_ratings):
     assert out.shape == sparse_ratings.shape
     assert not np.isnan(out).any()
     assert out.min() >= 0.5 and out.max() <= 5.0
+
+
+# --- Biais informés par les genres ------------------------------------------
+
+def test_genre_biases_without_genres_match_plain_biases(sparse_ratings):
+    from src.genres import fit_genre_biases
+    G = np.zeros((sparse_ratings.shape[1], 4))
+    mu, b_u, b_i, prior = fit_genre_biases(sparse_ratings, G, lam_u=3.0, lam_i=5.0, n_iters=7)
+    mu0, b_u0, b_i0 = fit_biases(sparse_ratings, lam_u=3.0, lam_i=5.0, n_iters=7)
+    np.testing.assert_allclose(prior, 0.0)
+    np.testing.assert_allclose(b_i, b_i0)
+    np.testing.assert_allclose(b_u, b_u0)
+
+
+def test_unrated_movie_gets_its_genre_prior():
+    from src.genres import fit_genre_biases
+    # films 0 et 1 : genre A, bien notés ; film 2 : genre B, mal noté ; film 3 : genre A, jamais noté
+    R = np.array([[5.0, 5.0, 1.0, np.nan],
+                  [4.5, 5.0, 1.5, np.nan],
+                  [5.0, 4.5, 1.0, np.nan]])
+    G = np.array([[1, 0], [1, 0], [0, 1], [1, 0]])
+    _, _, b_i, prior = fit_genre_biases(R, G, lam_u=1.0, lam_i=1.0, lam_g=0.0, n_iters=20)
+    assert prior[3] > 0.5                     # le genre A est apprécié
+    assert b_i[3] == pytest.approx(prior[3])  # sans aucune note, b_i est exactement l'a priori
+    _, _, b_i_plain = fit_biases(R, lam_u=1.0, lam_i=1.0, n_iters=20)
+    assert b_i_plain[3] == 0.0                # alors que les biais classiques le ramènent à 0
