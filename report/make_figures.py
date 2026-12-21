@@ -1,4 +1,6 @@
-import numpy as np, sys, matplotlib
+import numpy as np
+import sys
+import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 plt.rcParams.update({"font.size":9,"axes.spines.top":False,"axes.spines.right":False,

@@ -1,0 +1,7 @@
+# Versions exactes testées (Python 3.12). Installation : pip install -r requirements-lock.txt
+numpy==2.5.5
+matplotlib==3.11.0
+pytest==9.2.0
+ruff==0.17.8
+pandas==3.1.2
+scikit-surprise==1.1.5

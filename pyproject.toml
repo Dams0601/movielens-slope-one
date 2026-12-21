@@ -1,0 +1,24 @@
+[project]
+name = "movielens-slope-one"
+version = "1.0.0"
+description = "Slope One adapted to very sparse rating matrices (MovieLens), vs biases and ALS"
+readme = "README.md"
+license = { file = "LICENSE" }
+authors = [{ name = "Damien Roy" }]
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.24", "matplotlib>=3.7"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.5", "nbconvert>=7", "ipykernel>=6"]
+benchmark = ["pandas>=2", "scikit-surprise>=1.1.4"]
+
+[tool.ruff]
+line-length = 120
+extend-exclude = ["*.ipynb"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W"]
+ignore = ["E501", "E731", "E741", "E701", "E702"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

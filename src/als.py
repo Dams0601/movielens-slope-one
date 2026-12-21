@@ -9,7 +9,7 @@ def als(X, k=10, lam=10.0, n_iters=15, seed=0, X_val=None, verbose=True):
     X : matrice (utilisateurs x films), NaN = non observé.
     Renvoie P (n_users x k), Q (n_items x k) et l'historique des RMSE.
     """
-    
+
     mask = ~np.isnan(X)
     n_users, n_items = X.shape
     rng = np.random.default_rng(seed)
