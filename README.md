@@ -4,6 +4,8 @@
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
+> **In English.** Predicting missing ratings in a MovieLens user × movie matrix that is **1 % observed**. The original *Slope One* (Lemire & Maclachlan, 2005) breaks down at this sparsity; computing it on the **residuals of regularised biases** (Koren, 2008) and **shrinking it towards them** gives the best model of the study (test RMSE 0.8678 vs 0.8707 for ALS, paired bootstrap 95 % CI excludes 0), in about 1 s with `numpy` only. The vectorised implementation is tested against a naive loop version. A reproducible benchmark on the public *ml-latest-small* dataset, against the `surprise` library and with no tuning on that data, is reported as is: there, biases + ALS come first ([results/public/benchmark.md](results/public/benchmark.md)).
+
 Prédire les notes manquantes d'une matrice utilisateurs × films **remplie à 1 %** (MovieLens, 610 × 4980).
 Le *Slope One* du papier (Lemire & Maclachlan, 2005) s'effondre sur une matrice aussi creuse ; en le
 calculant sur les **résidus d'une baseline de biais** (Koren, 2008) et en le **rétrécissant** vers elle,
@@ -26,6 +28,8 @@ au niveau des biais, voire en dessous.*
   une version naïve en boucles écrite directement à partir des formules (`tests/test_slope_one.py`).
 - Un **protocole propre** : hyperparamètres choisis sur une validation, test utilisé une seule fois,
   bootstrap apparié, stabilité sur 3 graines, analyse par popularité, ablation des deux modifications.
+- Un **benchmark reproductible sur données publiques** contre la bibliothèque `surprise`, rapporté tel quel
+  (voir plus bas : sur ces données, l'ALS fait mieux).
 - Une **analyse honnête des limites** (voir plus bas).
 
 **Rapport** : [report/report.pdf](report/report.pdf) · **Slides** : [report/slides.pdf](report/slides.pdf) ·
@@ -61,6 +65,10 @@ La plateforme exécute `pip install -r requirements.txt`. Seuls `numpy` (generat
       slope_one.py              # Slope One vectorisé : papier (basique, Weighted) et version adaptée
       knn_item.py               # k-NN item-item sur résidus (référence secondaire)
       evaluation.py             # bootstrap apparié, RMSE par popularité, chronométrage
+      genres.py                 # extension : biais de films rétrécis vers l'a priori de leurs genres
+    scripts/
+      movielens_public.py       # télécharge ml-latest-small et construit la matrice + genres
+      benchmark_public.py       # benchmark public contre surprise -> results/public/
     notebooks/
       experiments.ipynb         # notebook principal : toute l'étude
     figures/                    # figures exportées par le notebook
@@ -108,11 +116,44 @@ test utilisé une seule fois (`notebooks/experiments.ipynb`, sections 6, 7 et 10
 Bootstrap apparié sur le test (gain en MSE, IC 95 %) : Slope One adapté vs biais +0.0126 [+0.0105, +0.0148],
 vs biais + ALS +0.0051 [+0.0024, +0.0076].
 
+## Benchmark public : MovieLens ml-latest-small contre `surprise`
+
+Les données du cours ne sont pas publiques. Pour que n'importe qui puisse vérifier, `make public` télécharge
+*ml-latest-small* (GroupLens, 610 × 9724, densité 1,70 %), puis compare nos modèles à ceux de `surprise` sur
+5 découpages 80/20. **Aucun réglage sur ces données** : nos hyperparamètres sont ceux de `src/config.py`
+(choisis sur les données du cours), ceux de `surprise` sont les réglages par défaut. Le benchmark tourne sur
+GitHub Actions ([workflow](.github/workflows/benchmark.yml)), qui commite les résultats.
+
+| modèle | RMSE test | RMSE films rares (≤ 2 notes) |
+|---|---|---|
+| Biais + ALS (nous) | **0,8498** ± 0,0050 | 0,9610 ± 0,0102 |
+| `surprise` KNNBaseline (item) | 0,8534 ± 0,0029 | 0,9873 ± 0,0102 |
+| Slope One adapté + genres (nous) | 0,8588 ± 0,0034 | 0,9709 ± 0,0085 |
+| Slope One adapté (nous) | 0,8590 ± 0,0035 | 0,9719 ± 0,0092 |
+| Biais régularisés (nous) | 0,8666 ± 0,0049 | 0,9621 ± 0,0091 |
+| `surprise` SVD++ | 0,8694 ± 0,0042 | **0,9514** ± 0,0088 |
+| `surprise` SVD | 0,8804 ± 0,0045 | 0,9650 ± 0,0116 |
+
+Tableau complet avec les écarts appariés : [results/public/benchmark.md](results/public/benchmark.md).
+
+**Lecture.** Sur une matrice moins creuse (1,7 % au lieu de 1 %) et sans réglage, **l'ALS sur les résidus des
+biais passe devant Slope One adapté**, qui reste devant SVD, SVD++ et BaselineOnly de `surprise`. C'est cohérent
+avec la section 9 du notebook : avec plus de données, le λ optimal de Slope One augmente, et λ = 200 n'est plus
+le bon réglage. Sur les films rares, les biais seuls font mieux que les deux modèles de voisinage, et SVD++ est
+le meilleur. Ces chiffres ne remplacent pas ceux du cours : ils montrent comment les choix se transfèrent.
+
+**Extension : biais informés par les genres** ([src/genres.py](src/genres.py)). Un film peu noté a un biais
+rétréci vers 0, donc il est prédit comme un film « moyen ». On le rétrécit plutôt vers le biais moyen de ses
+genres (MAP d'un modèle hiérarchique gaussien). Gain faible et non significatif sur l'ensemble
+(Δ MSE −0,0005, IC [−0,0010 ; +0,0001]), un peu plus net sur les films rares (0,9719 → 0,9709 avec Slope One,
+0,9621 → 0,9607 avec les biais) : les genres seuls portent peu d'information sur la note.
+
 ## Limites
 - Les gains au-delà des biais (~0,007 de RMSE) sont du même ordre que la variation entre découpages.
 - Les hyperparamètres sont réglés sur un seul découpage ; λ optimal dépend du volume de données
   (avec deux fois plus de notes, l'optimum passe de 200 à 800, cf. section 9 du notebook).
-- Les genres des films ne sont pas utilisés : c'est la piste naturelle pour les films presque jamais notés.
+- Les genres n'apportent qu'un gain faible sur les films rares (benchmark public ci-dessus) ; ils n'ont pas été
+  testés sur les données du cours.
 
 ## Références
 - D. Lemire, A. Maclachlan. *Slope One Predictors for Online Rating-Based Collaborative Filtering.* SDM 2005.
